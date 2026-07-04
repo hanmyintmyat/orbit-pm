@@ -1,0 +1,14 @@
+node_modules
+.next
+dist
+coverage
+.turbo
+.env
+.env.local
+apps/*/.env
+apps/*/.env.local
+uploads
+*.log
+legacy/prototype-python/__pycache__
+legacy/prototype-python/data
+legacy/prototype-python/uploads
