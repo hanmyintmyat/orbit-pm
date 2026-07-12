@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { JwtService } from "@nestjs/jwt";
+import { JwtService, type JwtSignOptions } from "@nestjs/jwt";
 import { WorkspaceRole } from "@prisma/client";
 import * as bcrypt from "bcrypt";
 import { randomUUID } from "node:crypto";
@@ -125,16 +125,16 @@ export class AuthService {
     const accessToken = await this.jwtService.signAsync(
       { sub: userId, email },
       {
-        secret: this.configService.get<string>("jwt.accessSecret"),
-        expiresIn: this.configService.get<string>("jwt.accessExpiresIn"),
+        secret: this.getJwtConfig("jwt.accessSecret"),
+        expiresIn: this.getJwtExpiresIn("jwt.accessExpiresIn"),
       },
     );
 
     const refreshToken = await this.jwtService.signAsync(
       { sub: userId, email, tokenId: randomUUID() },
       {
-        secret: this.configService.get<string>("jwt.refreshSecret"),
-        expiresIn: this.configService.get<string>("jwt.refreshExpiresIn"),
+        secret: this.getJwtConfig("jwt.refreshSecret"),
+        expiresIn: this.getJwtExpiresIn("jwt.refreshExpiresIn"),
       },
     );
 
@@ -173,6 +173,19 @@ export class AuthService {
             : 7 * 24 * 60 * 60 * 1000;
 
     return new Date(now + ms);
+  }
+
+  private getJwtConfig(key: string) {
+    const value = this.configService.get<string>(key);
+    if (!value) {
+      throw new Error(`Missing configuration value: ${key}`);
+    }
+
+    return value;
+  }
+
+  private getJwtExpiresIn(key: string): JwtSignOptions["expiresIn"] {
+    return this.getJwtConfig(key) as JwtSignOptions["expiresIn"];
   }
 
   private async makeUniqueWorkspaceSlug(baseSlug: string) {

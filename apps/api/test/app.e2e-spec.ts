@@ -1,5 +1,6 @@
-describe("API scaffold", () => {
-  it("placeholder", () => {
-    expect(true).toBe(true);
-  });
+import test from "node:test";
+import assert from "node:assert/strict";
+
+test("API scaffold placeholder", () => {
+  assert.equal(true, true);
 });

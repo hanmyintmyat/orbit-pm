@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
+import { join } from "node:path";
 import jwtConfig from "./config/jwt.config";
 import { AttachmentsModule } from "./modules/attachments/attachments.module";
 import { AuthModule } from "./modules/auth/auth.module";
@@ -14,7 +15,11 @@ import { WorkspacesModule } from "./modules/workspaces/workspaces.module";
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true, load: [jwtConfig] }),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: [join(process.cwd(), ".env"), join(process.cwd(), "../../.env")],
+      load: [jwtConfig],
+    }),
     PrismaModule,
     AuthModule,
     UsersModule,
