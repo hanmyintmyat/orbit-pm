@@ -7,22 +7,25 @@ import { randomUUID } from "node:crypto";
 import { hashToken } from "../../common/utils/tokens";
 import { slugify } from "../../common/utils/slugify";
 import { PrismaService } from "../../prisma/prisma.service";
+import { AccessControlService } from "../access-control/access-control.service";
+import { UsersService } from "../users/users.service";
 import { LoginDto } from "./dto/login.dto";
 import { RefreshTokenDto } from "./dto/refresh-token.dto";
 import { SignupDto } from "./dto/signup.dto";
-import { UsersService } from "../users/users.service";
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly usersService: UsersService,
+    private readonly accessControl: AccessControlService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
   ) {}
 
   async signup(dto: SignupDto) {
-    const existingUser = await this.usersService.findByEmail(dto.email);
+    const email = dto.email.trim().toLowerCase();
+    const existingUser = await this.usersService.findByEmail(email);
     if (existingUser) {
       throw new ConflictException("Email is already in use.");
     }
@@ -34,8 +37,8 @@ export class AuthService {
     const user = await this.prisma.$transaction(async (tx) => {
       const createdUser = await tx.user.create({
         data: {
-          name: dto.name,
-          email: dto.email,
+          name: dto.name.trim(),
+          email,
           passwordHash,
         },
       });
@@ -61,8 +64,9 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
+    const email = dto.email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+      where: { email },
     });
 
     if (!user) {
@@ -74,6 +78,15 @@ export class AuthService {
       throw new UnauthorizedException("Invalid credentials.");
     }
 
+    if (!user.isActive) {
+      throw new UnauthorizedException("This account is inactive. Contact an administrator.");
+    }
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
+
     return this.issueAuthPayload(user.id, user.email);
   }
 
@@ -82,13 +95,10 @@ export class AuthService {
     const storedToken = await this.prisma.refreshToken.findFirst({
       where: {
         tokenHash,
-        expiresAt: {
-          gt: new Date(),
-        },
+        expiresAt: { gt: new Date() },
+        user: { isActive: true },
       },
-      include: {
-        user: true,
-      },
+      include: { user: true },
     });
 
     if (!storedToken) {
@@ -96,9 +106,7 @@ export class AuthService {
     }
 
     await this.prisma.refreshToken.delete({
-      where: {
-        id: storedToken.id,
-      },
+      where: { id: storedToken.id },
     });
 
     return this.issueAuthPayload(storedToken.userId, storedToken.user.email);
@@ -106,19 +114,14 @@ export class AuthService {
 
   async logout(refreshToken: string) {
     await this.prisma.refreshToken.deleteMany({
-      where: {
-        tokenHash: hashToken(refreshToken),
-      },
+      where: { tokenHash: hashToken(refreshToken) },
     });
-
     return { success: true };
   }
 
   async me(userId: string) {
     const user = await this.usersService.findByIdOrThrow(userId);
-    return {
-      user: this.usersService.sanitizeUser(user),
-    };
+    return { user: await this.userWithPermissions(user) };
   }
 
   private async issueAuthPayload(userId: string, email: string) {
@@ -138,15 +141,13 @@ export class AuthService {
       },
     );
 
-    const refreshExpiresAt = this.resolveRefreshExpiry(
-      this.configService.get<string>("jwt.refreshExpiresIn") ?? "7d",
-    );
-
     await this.prisma.refreshToken.create({
       data: {
         userId,
         tokenHash: hashToken(refreshToken),
-        expiresAt: refreshExpiresAt,
+        expiresAt: this.resolveRefreshExpiry(
+          this.configService.get<string>("jwt.refreshExpiresIn") ?? "7d",
+        ),
       },
     });
 
@@ -154,8 +155,29 @@ export class AuthService {
     return {
       accessToken,
       refreshToken,
-      user: this.usersService.sanitizeUser(user),
+      user: await this.userWithPermissions(user),
     };
+  }
+
+  private async userWithPermissions(
+    user: Awaited<ReturnType<UsersService["findByIdOrThrow"]>>,
+  ) {
+    const accessByWorkspace = await Promise.all(
+      user.memberships.map((membership) =>
+        this.accessControl.permissionsForUser(user.id, membership.workspaceId),
+      ),
+    );
+
+    return this.usersService.sanitizeUser({
+      ...user,
+      memberships: user.memberships.map((membership) => ({
+        ...membership,
+        permissions:
+          accessByWorkspace.find(
+            (access) => access.workspaceId === membership.workspaceId,
+          )?.permissions ?? [],
+      })),
+    });
   }
 
   private resolveRefreshExpiry(value: string) {
@@ -177,10 +199,7 @@ export class AuthService {
 
   private getJwtConfig(key: string) {
     const value = this.configService.get<string>(key);
-    if (!value) {
-      throw new Error(`Missing configuration value: ${key}`);
-    }
-
+    if (!value) throw new Error(`Missing configuration value: ${key}`);
     return value;
   }
 

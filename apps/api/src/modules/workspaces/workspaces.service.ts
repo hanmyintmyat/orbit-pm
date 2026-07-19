@@ -125,6 +125,9 @@ export class WorkspacesService {
             createdAt: "desc",
           },
         },
+        departments: {
+          orderBy: { name: "asc" },
+        },
       },
     });
 

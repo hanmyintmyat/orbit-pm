@@ -13,8 +13,16 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   });
 
   if (!response.ok) {
-    const message = await response.text();
-    throw new Error(message || `Request failed: ${response.status}`);
+    const raw = await response.text();
+    let message = raw || `Request failed: ${response.status}`;
+    try {
+      const parsed = JSON.parse(raw) as { message?: string | string[] };
+      if (Array.isArray(parsed.message)) message = parsed.message.join(" ");
+      else if (parsed.message) message = parsed.message;
+    } catch {
+      // Keep the raw response when it is not JSON.
+    }
+    throw new Error(message);
   }
 
   return response.json() as Promise<T>;
