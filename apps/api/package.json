@@ -1,7 +1,7 @@
 {
   "name": "@pms/api",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "scripts": {
     "build": "nest build",
     "start": "nest start",
